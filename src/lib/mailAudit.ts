@@ -367,13 +367,25 @@ export function scoreRules(lr: LookupResult, c: RuleCtx): ScoreRule[] {
 
   // --- CAA
   const issuers = c.caa.filter((x) => /\sissue(wild)?\s/.test(x));
-  const caaSuggest = c.providers.find((p) => p.category === 'Barındırma / CDN' && /Cloudflare/.test(p.name))
-    ? ['letsencrypt.org', 'pki.goog', 'ssl.com']
-    : ['letsencrypt.org'];
+  const onCloudflareDns = c.providers.some((p) => p.category === 'DNS' && p.name === 'Cloudflare DNS');
+  const behindCloudflare = c.providers.some((p) => p.name === 'Cloudflare (proxy)');
+  const caa = (tag: string, ca: string) => `${d}.\t3600\tIN\tCAA\t0 ${tag} "${ca}"`;
+  // Kaynak: developers.cloudflare.com/ssl/edge-certificates/caa-records
+  const caaFix = onCloudflareDns
+    ? [
+        "; Cloudflare DNS, bölgeye ilk CAA eklenince kendi CA'larını (Let's Encrypt, Google Trust Services, SSL.com, Sectigo) otomatik ekler; tek satır yeter.",
+        caa('issue', 'letsencrypt.org'),
+      ].join('\n')
+    : behindCloudflare
+      ? [
+          "; Cloudflare proxy'sinin sertifika aldığı CA'lar:",
+          ...['letsencrypt.org', 'pki.goog; cansignhttpexchanges=yes', 'ssl.com'].flatMap((ca) => [caa('issue', ca), caa('issuewild', ca)]),
+        ].join('\n')
+      : ["; Sertifikanızı veren CA'yı yazın. Örnek, Let's Encrypt:", caa('issue', 'letsencrypt.org'), caa('issuewild', 'letsencrypt.org')].join('\n');
   R.push(
     issuers.length
       ? { id: 'caa', group: 'DNS', title: 'CAA', earned: 10, max: 10, status: 'pass', detail: `Sertifika verebilecek CA'lar sınırlandırılmış (${issuers.length} kural).` }
-      : { id: 'caa', group: 'DNS', title: 'CAA', earned: 0, max: 10, status: 'fail', detail: 'CAA kaydı yok; herhangi bir sertifika otoritesi bu alan için sertifika verebilir.', fix: [...caaSuggest.map((ca) => `${d}.\t3600\tIN\tCAA\t0 issue "${ca}"`), `${d}.\t3600\tIN\tCAA\t0 iodef "mailto:security@${d}"`].join('\n') },
+      : { id: 'caa', group: 'DNS', title: 'CAA', earned: 0, max: 10, status: 'fail', detail: 'CAA kaydı yok; herhangi bir sertifika otoritesi bu alan için sertifika verebilir.', fix: caaFix },
   );
 
   // --- SOA serial tutarlılığı (gerçek yayılım sinyali)
