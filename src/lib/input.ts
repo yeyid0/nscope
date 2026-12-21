@@ -5,7 +5,8 @@
  */
 export type CleanResult = { ok: true; domain: string; changed: boolean } | { ok: false; error: string };
 
-const LABEL = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/;
+// Lookbehind kullanılmıyor: Safari 16.4 öncesi onu tanımaz ve tüm modül yüklenemez.
+const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 export function cleanDomainInput(input: string): CleanResult {
   const original = input;
